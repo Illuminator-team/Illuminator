@@ -165,13 +165,15 @@ schema = Schema(  # a mapping of mappings
                             }
                             ),
                         Optional("time_step_size"): int,
+                        Optional("group"): And(str, len, error="if 'group' is used, it must be a non-empty string"),
             } ]
         ),
         "connections":  Schema( # a sequence of mappings
             [{
                 "from": Regex(valid_model_item_format, error="Invalid format for 'from'. Must be in the format: <model>.<item>"),
                 "to": Regex(valid_model_item_format, error="Invalid format for 'to'. Must be in the format: <model>.<item>"),
-                Optional("time_shifted", default=False): bool
+                Optional("time_shifted", default=False): bool,
+                Optional("weak", default=False): bool
             }]
         ),
         "monitor":  Schema(
