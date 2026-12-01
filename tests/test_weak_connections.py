@@ -9,7 +9,7 @@ import pytest
 from schema import SchemaError
 
 from illuminator.builder import ModelConstructor
-from illuminator.builder.model import SimulatorType
+from illuminator.builder.model import SimulatorType, IlluminatorModel
 from illuminator.engine import Simulation
 from illuminator.models.import_custom_model import import_custom_model
 from illuminator.schema.simulation import schema
@@ -168,3 +168,17 @@ def test_weak_into_trigger_needs_no_yaml_states_on_sender(tmp_path):
     config = make_config(tmp_path)
     del config['models'][0]['states']     # Pricer1 → falls back to its class states {'price': None}
     Simulation(config).run()
+
+
+def test_non_persistent_not_allowed_on_time_based():
+    """A time-based simulator must not have non-persistent attributes."""
+    with pytest.raises(ValueError, match="Non-persistent attributes are not allowed in"):
+        IlluminatorModel(states={'reading': 0}, non_persistent=['reading'],
+                         simulator_type=SimulatorType.TIME_BASED)
+
+
+def test_non_persistent_must_be_output_or_state():
+    """A non-persistent attribute must be either an output or a state."""
+    with pytest.raises(ValueError, match="Non-persistent attribute: price must be either an output or a state"):
+        IlluminatorModel(states={'cost': 0}, non_persistent=['price'],
+                         simulator_type=SimulatorType.HYBRID)
