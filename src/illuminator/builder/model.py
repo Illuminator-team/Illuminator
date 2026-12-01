@@ -275,7 +275,6 @@ class ModelConstructor(ABC, Simulator):
         self._clear_non_persistent()
         return data
 
-
     def _clear_non_persistent(self):
         """Clears non-persistent outputs and states after they have been sent to successors."""
         for attr in self._model.non_persistent:

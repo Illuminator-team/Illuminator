@@ -1,6 +1,6 @@
 """
 Tests for weak connections between models in the same group: two hybrid models
-exchange messages several times within one time step (a same-step loop). 
+exchange messages several times within one time step (a same-step loop).
 The loop ends when the non-persistent output is no longer sent.
 """
 import csv
@@ -23,9 +23,9 @@ class Pricer(ModelConstructor):
     inputs = {'plan': 0}
     outputs = {}
     states = {'price': None}
-    simulator_type = SimulatorType.HYBRID # HYBRID: steps on its own schedule and when triggered by inputs.
+    simulator_type = SimulatorType.HYBRID  # HYBRID: steps on its own schedule and when triggered by inputs.
     triggers = ['plan']
-    non_persistent = ['price'] # a non-persistent attribute that is unset (None) is not sent at all
+    non_persistent = ['price']  # a non-persistent attribute that is unset (None) is not sent at all
     log = []  # (time, round) of every step, shared across instances
 
     def __init__(self, **kwargs):
@@ -39,6 +39,7 @@ class Pricer(ModelConstructor):
         Pricer.log.append((time, self.rounds))
         self.set_states({'price': self.rounds if self.rounds <= ROUNDS else None})
         return time + self._model.time_step_size
+
 
 class OneStepPricer(ModelConstructor):
     """Sets the price once per time step and never resets it to None itself.
@@ -151,3 +152,19 @@ def test_non_persistent_value_set_once_is_sent_once(tmp_path):
 def test_weak_loop_without_group_fails(tmp_path):
     with pytest.raises(Exception, match='Weak connections may only be used in groups'):
         Simulation(make_config(tmp_path, group=False)).run()
+
+
+def test_weak_into_trigger_needs_no_yaml_inputs(tmp_path):
+    """A model that is triggered by a weak connection does not need to declare the input in the yaml."""
+    config = make_config(tmp_path)
+    planner = config['models'].pop(1)
+    del planner['inputs']  # leave inputs out entirely -> class default is used
+    config['models'].insert(0, planner)  # list Planner1 first (avoids set_current_model inheritance)
+    Simulation(config).run()  # passes if no error is raised
+
+
+def test_weak_into_trigger_needs_no_yaml_states_on_sender(tmp_path):
+    """The sender of a weak connection into a trigger input needs no YAML states."""
+    config = make_config(tmp_path)
+    del config['models'][0]['states']     # Pricer1 → falls back to its class states {'price': None}
+    Simulation(config).run()

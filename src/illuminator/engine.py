@@ -285,29 +285,35 @@ def build_connections(world:MosaikWorld, model_entities: dict[MosaikEntity], con
             # Checking for douplicate attributes is done in the __post_init__()
 
             if time_shifted or weak:
-                if from_attr in from_model_config.get('outputs', {}):
-                    message_type = 'output'
-                elif from_attr in from_model_config.get('states', {}):
-                    message_type = 'state'
-                else:
-                    raise ValueError(f"Attribute {from_attr} not found in outputs or states of model {from_model}")
-
-                initial_message = {'message_origin': message_type,
-                                   'value': to_model_config['inputs'][to_attr]}
-                initial_data = {from_attr: initial_message}
-
-                # a weak connection into a trigger input needs no initial value (no step is waiting for it)
                 dest_entity = model_entities[to_model][0]
-                if weak and to_attr not in dest_entity.model_mock.measurement_inputs:
-                    initial_data = {}
+                needs_initial = time_shifted or to_attr in dest_entity.model_mock.measurement_inputs
 
-                world.connect(model_entities[from_model][0],
-                            dest_entity,
-                            (from_attr, to_attr),
-                            time_shifted=time_shifted,
-                            weak=weak,
-                            initial_data=initial_data)
-                            # set the initial value for the connection to equal the initial value of the model
+                if needs_initial:
+                    if from_attr in from_model_config.get('outputs', {}):
+                        message_type = 'output'
+                    elif from_attr in from_model_config.get('states', {}):
+                        message_type = 'state'
+                    else:
+                        raise ValueError(f"Attribute {from_attr} not found in outputs or states of model {from_model}")
+
+                    initial_message = {'message_origin': message_type,
+                                       'value': to_model_config['inputs'][to_attr]}
+                    initial_data = {from_attr: initial_message}
+
+                    # set the initial value for the connection to equal the initial value of the model
+                    world.connect(model_entities[from_model][0],
+                                dest_entity,
+                                (from_attr, to_attr),
+                                time_shifted=time_shifted,
+                                weak=weak,
+                                initial_data=initial_data)
+
+                else:  # a weak connection into a trigger input needs no initial value
+                    world.connect(model_entities[from_model][0],
+                                dest_entity,
+                                (from_attr, to_attr),
+                                time_shifted=time_shifted,
+                                weak=weak)
             else:
                 world.connect(model_entities[from_model][0], # entities for the same model type
                         # are handled separately. Therefore, the entities list of a model only contains a single entity
