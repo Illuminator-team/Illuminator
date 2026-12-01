@@ -3,6 +3,8 @@ Tests for weak connections between models in the same group: two hybrid models
 exchange messages several times within one time step (a same-step loop). 
 The loop ends when the non-persistent output is no longer sent.
 """
+import csv
+
 import pytest
 from schema import SchemaError
 
@@ -38,6 +40,32 @@ class Pricer(ModelConstructor):
         self.set_states({'price': self.rounds if self.rounds <= ROUNDS else None})
         return time + self._model.time_step_size
 
+class OneStepPricer(ModelConstructor):
+    """Sets the price once per time step and never resets it to None itself.
+    The framework must clear the non-persistent price after it is sent,
+    otherwise the old price is re-sent every round and the loop never ends."""
+    parameters = {}
+    inputs = {'plan': 0}
+    outputs = {}
+    states = {'price': None}
+    simulator_type = SimulatorType.HYBRID
+    triggers = ['plan']
+    non_persistent = ['price']
+    log = []  # (time, round) of every step, shared across instances
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.rounds = 0
+        self.last_time = None
+
+    def step(self, time, inputs, max_advance=900):
+        self.rounds = self.rounds + 1 if time == self.last_time else 1
+        if time != self.last_time:
+            self.set_states({'price': 1})   # set only in the first round
+        self.last_time = time               # later rounds: price not touched
+        OneStepPricer.log.append((time, self.rounds))
+        return time + self._model.time_step_size
+
 
 class Planner(ModelConstructor):
     """Re-plans every time it receives a new price."""
@@ -55,12 +83,13 @@ class Planner(ModelConstructor):
 
 
 import_custom_model(Pricer)
+import_custom_model(OneStepPricer)
 import_custom_model(Planner)
 
 
-def make_config(tmp_path, group=True):
+def make_config(tmp_path, group=True, pricer_type='Pricer'):
     models = [
-        {'name': 'Pricer1', 'type': 'Pricer', 'inputs': {'plan': 0}, 'states': {'price': None}},
+        {'name': 'Pricer1', 'type': pricer_type, 'inputs': {'plan': 0}, 'states': {'price': None}},
         {'name': 'Planner1', 'type': 'Planner', 'inputs': {'price': 0}, 'states': {'plan': 0}},
     ]
     if group:
@@ -101,6 +130,22 @@ def test_weak_loop_iterates_within_step_and_stops(tmp_path):
     for t in steps:
         # ROUNDS rounds that send a price, plus one final round that sends nothing
         assert max(r for s, r in Pricer.log if s == t) == ROUNDS + 1
+
+
+def test_non_persistent_value_set_once_is_sent_once(tmp_path):
+    """A non-persistent value set only in the first round must not be re-sent in later rounds."""
+    OneStepPricer.log.clear()
+    Simulation(make_config(tmp_path, pricer_type='OneStepPricer')).run()
+
+    steps = sorted({t for t, _ in OneStepPricer.log})
+    assert steps == [0, 1, 2]
+    for t in steps:
+        # round 1 sends the price, round 2 (triggered by the new plan) sends nothing
+        assert max(r for s, r in OneStepPricer.log if s == t) == 2
+
+    with open(tmp_path / 'out.csv', newline='') as f:
+        plans = [float(row['Planner1.plan']) for row in csv.DictReader(f)]
+    assert plans == [1, 1, 1]  # the planner received the price at every time step
 
 
 def test_weak_loop_without_group_fails(tmp_path):

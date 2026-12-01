@@ -45,7 +45,10 @@ class IlluminatorModel():
     non_persistent: list
         Outputs or states that are only sent in the steps where they are set
         (not None). Only relevant for event-based or hybrid simulators, e.g.
-        to end a same-step loop over a weak connection.
+        to end a same-step loop over a weak connection. After each
+        `get_data` call they are reset to None, so a model does not have to
+        clear them itself, and it cannot read the previous step's value back
+        (e.g. with `get_state`); keep a copy in the model if it is needed.
     simulator_type: SimulatorType
         The type of simulator that the model belongs to.
     time_step_size: int
@@ -268,7 +271,18 @@ class ModelConstructor(ABC, Simulator):
                 else:
                     raise RuntimeError(f"{self.sid}.{eid} does not have '{attr}' as input, output or state")
             # print(f"data: {data}")
+        # non-persistent values are only valid for the step that set them
+        self._clear_non_persistent()
         return data
+
+
+    def _clear_non_persistent(self):
+        """Clears non-persistent outputs and states after they have been sent to successors."""
+        for attr in self._model.non_persistent:
+            if attr in self._model.outputs:
+                self._model.outputs[attr] = {'message_origin': 'output', 'value': None}
+            elif attr in self._model.states:
+                self._model.states[attr] = {'message_origin': 'state', 'value': None}
 
     @staticmethod
     def _unset(model_instance, attr) -> bool:
