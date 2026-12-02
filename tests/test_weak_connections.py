@@ -89,9 +89,8 @@ def register_test_models(monkeypatch):
     test_models = [Pricer, OneStepPricer, Planner]
     for model in test_models:
         monkeypatch.setattr(illuminator.models, model.__name__, model, raising=False)
-    monkeypatch.setattr(illuminator.models, '__all__', 
-                        illuminator.models.__all__ + [m.__name__ for m in
-test_models])
+    monkeypatch.setattr(illuminator.models, '__all__',
+                        illuminator.models.__all__ + [m.__name__ for m in test_models])
 
 
 def make_config(tmp_path, group=True, pricer_type='Pricer'):
