@@ -204,3 +204,17 @@ def test_consecutive_groups_are_accepted():
     models = [{'name': 'A', 'group': 'g'}, {'name': 'B', 'group': 'g'}, {'name': 'N'},
               {'name': 'C', 'group': 'h'}, {'name': 'D', 'group': 'h'}]
     check_groups_consecutive(models)     # must not raise
+
+
+def test_triggers_not_allowed_on_time_based():
+    """A time-based model cannot have triggers."""
+    with pytest.raises(ValueError, match="Model 'Model': triggers are not allowed in time-based simulators"):
+        IlluminatorModel(inputs={'x': 0}, triggers=['x'],
+                         simulator_type=SimulatorType.TIME_BASED)
+
+
+def test_triggers_required_on_event_based():
+    """An event-based model must have at least one trigger."""
+    with pytest.raises(ValueError, match="Model 'Model': triggers are required in event-based simulators"):
+        IlluminatorModel(inputs={'x': 0}, triggers=[],
+                         simulator_type=SimulatorType.EVENT_BASED)

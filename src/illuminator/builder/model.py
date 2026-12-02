@@ -77,7 +77,7 @@ class IlluminatorModel():
         self._validate_attributes()
         self._validate_triggers()
         self._validate_non_persistent()
-        # self.validate_simulator_type()
+        self._validate_simulator_type()
     
     @property
     def simulator_meta(self) -> dict:
@@ -121,12 +121,11 @@ class IlluminatorModel():
         simulations only
         """
         if self.simulator_type == SimulatorType.TIME_BASED and self.triggers:
-            raise ValueError("Triggers are not allowed in time-based "
-                             "simulators")
+            raise ValueError(f"Model '{self.model_type}': triggers are not allowed in time-based simulators")
 
         if self.simulator_type == SimulatorType.EVENT_BASED and \
                 not self.triggers:
-            raise ValueError("Triggers are required in event-based simulators")
+            raise ValueError(f"Model '{self.model_type}': triggers are required in event-based simulators")
 
     def _validate_non_persistent(self):
         """Check if non-persistent attributes are in outputs or states and only used by event-based or hybrid models"""
