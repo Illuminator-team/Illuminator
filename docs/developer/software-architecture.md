@@ -110,6 +110,39 @@ frmo illuminator.models import ExampleModel # test model import
 # run the file to check if importing is successful
 ```
 
+#### Event-based and hybrid models
+
+By default a model is *time-based*: it steps at a fixed interval. A model
+can also step when new data arrives, by setting these class attributes:
+
+```python
+from illuminator.builder import ModelConstructor
+from illuminator.builder.model import SimulatorType
+
+class Pricer(ModelConstructor):
+    inputs = {'plan': 0}
+    outputs = {}
+    states = {'price': None}
+    simulator_type = SimulatorType.HYBRID  # steps on its schedule AND when triggered
+    triggers = ['plan']                    # new data on 'plan' makes the model step
+    non_persistent = ['price']             # 'price' is only sent in steps where it is set
+```
+
+- `simulator_type`: `TIME_BASED` (default), `EVENT_BASED` or `HYBRID`.
+- `triggers`: inputs whose arrival makes the model step. Only for
+  event-based and hybrid models.
+- `non_persistent`: outputs or states that are only sent in the steps where
+  the model sets them. Each name must be an output or a state, and
+  `non_persistent` is not allowed on time-based models.
+  After each step the value is reset to `None`, so a model does not have to
+  clear it, but it also cannot read last step's value back with `get_state`.
+  Not setting a non-persistent value is how a same-step loop over a
+  weak connection ends.
+
+`triggers` and `non_persistent` are set in the class, not in the YAML file.
+If a YAML entry gives `outputs:` or `states:`, those replace the class
+defaults, so a non-persistent attribute must be listed there too.
+
 ### 2. Creating Simulation Scenarios
 
 Refer to [simulation configuration file](../user/config-file.md).

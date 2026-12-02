@@ -42,6 +42,13 @@ class IlluminatorModel():
         A flag [input's or output's name] that causes the `step` method to
         be called.Only relevant when a model is part of an event-based or
         hybrid simulator.
+    non_persistent: list
+        Outputs or states that are only sent in the steps where they are set
+        (not None). Only relevant for event-based or hybrid simulators, e.g.
+        to end a same-step loop over a weak connection. After each
+        `get_data` call they are reset to None, so a model does not have to
+        clear them itself, and it cannot read the previous step's value back
+        (e.g. with `get_state`); keep a copy in the model if it is needed.
     simulator_type: SimulatorType
         The type of simulator that the model belongs to.
     time_step_size: int
@@ -57,6 +64,7 @@ class IlluminatorModel():
     outputs: Dict = field(default_factory=dict)
     states: Dict = field(default_factory=dict)
     triggers: Optional[Dict] = field(default_factory=list)
+    non_persistent: List = field(default_factory=list)
     simulator_type: SimulatorType = SimulatorType.TIME_BASED
     time_step_size: int = 1   # This is closely related to logic in the step method. 
     # Currently, all models have the same time step size (15 minutes). 
@@ -68,7 +76,8 @@ class IlluminatorModel():
     def __post_init__(self):
         self._validate_attributes()
         self._validate_triggers()
-        # self.validate_simulator_type()
+        self._validate_non_persistent()
+        self._validate_simulator_type()
     
     @property
     def simulator_meta(self) -> dict:
@@ -84,6 +93,9 @@ class IlluminatorModel():
                     'any_inputs': True if self.model_type == 'Collector' else False,
                 }
             }}
+        if self.simulator_type != SimulatorType.TIME_BASED:
+            meta['models'][self.model_type]['trigger'] = list(self.triggers)
+            meta['models'][self.model_type]['non-persistent'] = list(self.non_persistent)
         return meta
 
     def _validate_attributes(self):
@@ -109,12 +121,21 @@ class IlluminatorModel():
         simulations only
         """
         if self.simulator_type == SimulatorType.TIME_BASED and self.triggers:
-            raise ValueError("Triggers are not allowed in time-based "
-                             "simulators")
+            raise ValueError(f"Model '{self.model_type}': triggers are not allowed in time-based simulators")
 
         if self.simulator_type == SimulatorType.EVENT_BASED and \
                 not self.triggers:
-            raise ValueError("Triggers are required in event-based simulators")
+            raise ValueError(f"Model '{self.model_type}': triggers are required in event-based simulators")
+
+    def _validate_non_persistent(self):
+        """Check if non-persistent attributes are in outputs or states and only used by event-based or hybrid models"""
+        if self.simulator_type == SimulatorType.TIME_BASED and self.non_persistent:
+            raise ValueError("Non-persistent attributes are not allowed in "
+                             "time-based simulators")
+        for attr in self.non_persistent:
+            if attr not in self.outputs and attr not in self.states:
+                raise ValueError(f"Non-persistent attribute: {attr} must be "
+                                 "either an output or a state")
 
 
 # COTINUE FROM HERE
@@ -129,6 +150,9 @@ class ModelConstructor(ABC, Simulator):
     outputs: Dict = {}
     states: Dict = {}
     time_step_size: int = 1
+    simulator_type: SimulatorType = SimulatorType.TIME_BASED
+    triggers: List = []         # inputs that make a hybrid/event-based model step
+    non_persistent: List = []   # outputs/states only sent when set (not None)
 
     # TODO: make this work
     # def multipleModelDecorator(self, function, **kwargs):
@@ -152,7 +176,10 @@ class ModelConstructor(ABC, Simulator):
                 outputs=self.outputs,
                 states=self.states,
                 model_type=self.model_type,
-                time_step_size=self.time_step_size
+                time_step_size=self.time_step_size,
+                simulator_type=self.simulator_type,
+                triggers=self.triggers,
+                non_persistent=self.non_persistent
             )
         super().__init__(meta=model.simulator_meta)
         self._model = model
@@ -243,6 +270,8 @@ class ModelConstructor(ABC, Simulator):
             model_instance = self.model_entities[eid]
             data[eid] = {}
             for attr in attrs:
+                if attr in model_instance.non_persistent and self._unset(model_instance, attr):
+                    continue  # no event this step: successors are not triggered
                 if attr in model_instance.outputs:
                     data[eid][attr] = model_instance.outputs[attr]
                 elif attr in model_instance.states:
@@ -252,9 +281,27 @@ class ModelConstructor(ABC, Simulator):
                 else:
                     raise RuntimeError(f"{self.sid}.{eid} does not have '{attr}' as input, output or state")
             # print(f"data: {data}")
+        # non-persistent values are only valid for the step that set them
+        self._clear_non_persistent()
         return data
-    
-    
+
+    def _clear_non_persistent(self):
+        """Clears non-persistent outputs and states after they have been sent to successors."""
+        for attr in self._model.non_persistent:
+            if attr in self._model.outputs:
+                self._model.outputs[attr] = {'message_origin': 'output', 'value': None}
+            elif attr in self._model.states:
+                self._model.states[attr] = {'message_origin': 'state', 'value': None}
+
+    @staticmethod
+    def _unset(model_instance, attr) -> bool:
+        """True if a non-persistent output/state holds no value (None) in this step."""
+        value = model_instance.outputs.get(attr, model_instance.states.get(attr))
+        if isinstance(value, dict) and 'message_origin' in value:
+            value = value['value']
+        return value is None
+
+
     def get_state(self, attr):
         """
         Gets the current value of a state attribute.

@@ -74,13 +74,16 @@ monitor:
 | `outputs` | a set of output-names and initial <br>values for the model. Similar to <br>*inputs* valid names and values <br>for each model are determined by <br>the model *type*. See the respective <br>model type for details. | | If the value is set to `null`, <br>the default value will be used. |
 | `parameters`  | a set of name-value pairs for <br>the model. Parameters declared constants <br>for a model during runtime. | &#9745; | If ommited, the default values <br>will be used. See the <br>respective model type for details. |
 | `states` | a set of name-value pairs considered <br>as states for the model. The values modify <br>the internal initial values of a state. | &#9745; | If ommited, the default <br>values will be used. See the <br>respective model type for details. |
-| `triggers` | names of inputs, output or states <br>that are use as triggers for a particular model. <br>Triggers can only be declared by models <br>that implement the *event-based paradigm*. <br>See the respective model type to know if <br>it accepts triggers. |  &#9745; | |
+| `group` | name of a mosaik group the model belongs to. <br>Models that exchange data over a *weak* <br>connection must be in the same group. <br>Members of a group must be listed <br>next to each other in `models:`. | &#9745; | no group |
+| `triggers` | **not read from the YAML.** Triggers are <br>declared in the model's class (see <br>"Extending the Model Library" in the <br>developer docs). | &#9745; | |
 | `connect` | to declare in which client a model runs <br>when using a Raspberry Pi cluster. | &#9745;  | |
 | `ip` | Ip of the client manchine that will run <br>the model. Only IP version 4 format. |  |   |
 | `port` | TCP port to use to connect to the <br>client machine| &#9745;   |   |
 | **connections:** |  how models connect to each other. |  |  |
 | `from`  | origin of the connection declared as <br>`<model-name>.<output-name>`. Input names <br>use here must also appear as *inputs* in<br>the models section.   |   |  |
 | `to` | destination of the connection declared as <br>`<model-name>.<input-name>`. Output names <br>use here must also appear as *outputs* in <br>the models section. |   | 
+| `time_shifted` | if `true`, data sent over this connection <br>arrives one time step later. Used to break <br>loops between time steps. The receiving <br>input needs an initial value in `inputs:`. | &#9745; | `false` |
+| `weak` | if `true`, the connection may be used inside <br>the *same* time step to form a loop between <br>two models (a same-step loop). Both models <br>must be in the same `group`. | &#9745; | `false` |
 | **monitor:**  | 
 | `file` | path to a CSV file to store results of <br>the simulation. File will be created if <br>necessary. |  &#9745; | a `out.csv` file saved to <br>the current directory |
 |`items` | a list of which inputs, outputs or states <br>of models that most be monitored during <br>runtime. Items must be declared as <br>`<model-name>.<name>`, where *name* is an <br>input, output or stated clared in the <br>*models* section. No duplicated values <br>are allowed  |  |   |

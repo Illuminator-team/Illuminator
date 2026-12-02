@@ -6,6 +6,7 @@ By: M. Rom, M. Garcia Alvarez, J. Groen and D. Georgiadi
 
 import asyncio
 import math
+import contextlib
 import importlib.util
 from concurrent.futures import ThreadPoolExecutor
 from mosaik.scenario import Entity as MosaikEntity
@@ -134,7 +135,18 @@ def start_simulators(world: MosaikWorld, models: list) -> dict:
 
         model_entities = {}
 
+        # models sharing a 'group' are started together inside one mosaik group,
+        # which allows weak connections (same-step loops) between them
+        check_groups_consecutive(models)
+
+        group_ctx, current_group = contextlib.ExitStack(), None
         for model in models:
+            if model.get('group') != current_group:
+                group_ctx.close()
+                group_ctx, current_group = contextlib.ExitStack(), model.get('group')
+                if current_group:
+                    group_ctx.enter_context(world.group(current_group))
+
             model_name = model['name']
             model_type = model['type']
             set_current_model(model)
@@ -196,8 +208,34 @@ def start_simulators(world: MosaikWorld, models: list) -> dict:
 
             model_entities[model_name] = entity
             print(model_entities)
-            
+
+        group_ctx.close()
         return model_entities
+
+
+def check_groups_consecutive(models: list[dict]) -> None:
+    """
+    Raise if the members of a 'group' re not listed next to each other in 'models:'.
+    mosaik needs a group's models to be started together, and Illuminator starts
+    models in YAML order, so group members must be consecutive.
+
+    """
+
+    closed = set() # groups that have ended
+    current = None # group of the previous model (None = no group)
+    previous_name = None
+    for model in models:
+        group = model.get('group')
+        if group != current:
+            if current is not None:
+                closed.add(current)
+            if group in closed:
+                raise ValueError(
+                    f"Models in group '{group}' must be listed consecutively in 'models:'. "
+                    f"'{model['name']}' is separated from the rest of its group "
+                    f"(the model before it is '{previous_name}').")
+            current = group
+        previous_name = model['name']
 
 
 def build_connections(world:MosaikWorld, model_entities: dict[MosaikEntity], connections: list[dict], 
@@ -247,7 +285,8 @@ def build_connections(world:MosaikWorld, model_entities: dict[MosaikEntity], con
             continue
         
         time_shifted = connection['time_shifted']
-            
+        weak = connection.get('weak', False)
+
         # check if the connection is a physical split
         if connection['from'] in from_list:
             if from_attr in from_model_config.get('outputs', {}):
@@ -267,23 +306,36 @@ def build_connections(world:MosaikWorld, model_entities: dict[MosaikEntity], con
             # if the model is time_shifted, we DO require the attribute to be in the config as we need to access its initial value.
             # Checking for douplicate attributes is done in the __post_init__()
 
-            if time_shifted:
-                if from_attr in from_model_config.get('outputs', {}):
-                    message_type = 'output'
-                elif from_attr in from_model_config.get('states', {}):
-                    message_type = 'state'
-                else:
-                    raise ValueError(f"Attribute {from_attr} not found in outputs or states of model {from_model}")
+            if time_shifted or weak:
+                dest_entity = model_entities[to_model][0]
+                needs_initial = time_shifted or to_attr in dest_entity.model_mock.measurement_inputs
 
-                initial_message = {'message_origin': message_type,
-                                   'value': to_model_config['inputs'][to_attr]}
+                if needs_initial:
+                    if from_attr in from_model_config.get('outputs', {}):
+                        message_type = 'output'
+                    elif from_attr in from_model_config.get('states', {}):
+                        message_type = 'state'
+                    else:
+                        raise ValueError(f"Attribute {from_attr} not found in outputs or states of model {from_model}")
 
-                world.connect(model_entities[from_model][0], 
-                            model_entities[to_model][0], 
-                            (from_attr, to_attr),
-                            time_shifted=True,
-                            initial_data={from_attr: initial_message})
-                            # set the initial value for the connection to equal the initial value of the model
+                    initial_message = {'message_origin': message_type,
+                                       'value': to_model_config['inputs'][to_attr]}
+                    initial_data = {from_attr: initial_message}
+
+                    # set the initial value for the connection to equal the initial value of the model
+                    world.connect(model_entities[from_model][0],
+                                dest_entity,
+                                (from_attr, to_attr),
+                                time_shifted=time_shifted,
+                                weak=weak,
+                                initial_data=initial_data)
+
+                else:  # a weak connection into a trigger input needs no initial value
+                    world.connect(model_entities[from_model][0],
+                                dest_entity,
+                                (from_attr, to_attr),
+                                time_shifted=time_shifted,
+                                weak=weak)
             else:
                 world.connect(model_entities[from_model][0], # entities for the same model type
                         # are handled separately. Therefore, the entities list of a model only contains a single entity
@@ -597,7 +649,9 @@ class Simulation:
 
         if 'time_shifted' not in connection:
             connection['time_shifted'] = False
-        
+        if 'weak' not in connection:
+            connection['weak'] = False
+
         self.config_file['connections'].append(connection)
 
 
