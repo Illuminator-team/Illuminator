@@ -137,13 +137,10 @@ def start_simulators(world: MosaikWorld, models: list) -> dict:
 
         # models sharing a 'group' are started together inside one mosaik group,
         # which allows weak connections (same-step loops) between them
-        first_index = {}
-        for i, model in enumerate(models):
-            first_index.setdefault(model.get('group', i), i)
-        ordered = sorted(models, key=lambda m: first_index[m.get('group', models.index(m))])
+        check_groups_consecutive(models)
 
         group_ctx, current_group = contextlib.ExitStack(), None
-        for model in ordered:
+        for model in models:
             if model.get('group') != current_group:
                 group_ctx.close()
                 group_ctx, current_group = contextlib.ExitStack(), model.get('group')
@@ -214,6 +211,31 @@ def start_simulators(world: MosaikWorld, models: list) -> dict:
 
         group_ctx.close()
         return model_entities
+
+
+def check_groups_consecutive(models: list[dict]) -> None:
+    """
+    Raise if the members of a 'group' re not listed next to each other in 'models:'.
+    mosaik needs a group's models to be started together, and Illuminator starts
+    models in YAML order, so group members must be consecutive.
+
+    """
+
+    closed = set() # groups that have ended
+    current = None # group of the previous model (None = no group)
+    previous_name = None
+    for model in models:
+        group = model.get('group')
+        if group != current:
+            if current is not None:
+                closed.add(current)
+            if group in closed:
+                raise ValueError(
+                    f"Models in group '{group}' must be listed consecutively in 'models:'. "
+                    f"'{model['name']}' is separated from the rest of its group "
+                    f"(the model before it is '{previous_name}').")
+            current = group
+        previous_name = model['name']
 
 
 def build_connections(world:MosaikWorld, model_entities: dict[MosaikEntity], connections: list[dict], 

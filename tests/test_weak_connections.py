@@ -10,7 +10,7 @@ from schema import SchemaError
 
 from illuminator.builder import ModelConstructor
 from illuminator.builder.model import SimulatorType, IlluminatorModel
-from illuminator.engine import Simulation
+from illuminator.engine import Simulation, check_groups_consecutive
 from illuminator.models.import_custom_model import import_custom_model
 from illuminator.schema.simulation import schema
 
@@ -182,3 +182,17 @@ def test_non_persistent_must_be_output_or_state():
     with pytest.raises(ValueError, match="Non-persistent attribute: price must be either an output or a state"):
         IlluminatorModel(states={'cost': 0}, non_persistent=['price'],
                          simulator_type=SimulatorType.HYBRID)
+
+
+def test_group_members_must_be_consecutive():
+    """Models that share a group must be listed consecutively in the models list."""
+    models = [{'name': 'A', 'group': 'g'}, {'name': 'N'}, {'name': 'B', 'group': 'g'}]
+    with pytest.raises(ValueError, match="group 'g' must be listed consecutively"):
+        check_groups_consecutive(models)
+
+
+def test_consecutive_groups_are_accepted():
+    """Consecutive groups are accepted."""
+    models = [{'name': 'A', 'group': 'g'}, {'name': 'B', 'group': 'g'}, {'name': 'N'},
+              {'name': 'C', 'group': 'h'}, {'name': 'D', 'group': 'h'}]
+    check_groups_consecutive(models)     # must not raise
