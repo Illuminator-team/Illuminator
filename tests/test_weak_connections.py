@@ -11,8 +11,8 @@ from schema import SchemaError
 from illuminator.builder import ModelConstructor
 from illuminator.builder.model import SimulatorType, IlluminatorModel
 from illuminator.engine import Simulation, check_groups_consecutive
-from illuminator.models.import_custom_model import import_custom_model
 from illuminator.schema.simulation import schema
+import illuminator.models
 
 ROUNDS = 3  # price updates per time step before the pricer stops sending
 
@@ -83,9 +83,15 @@ class Planner(ModelConstructor):
         return time + self._model.time_step_size
 
 
-import_custom_model(Pricer)
-import_custom_model(OneStepPricer)
-import_custom_model(Planner)
+@pytest.fixture(autouse=True)
+def register_test_models(monkeypatch):
+    """Make the test models available to Illuminator for one test only"""
+    test_models = [Pricer, OneStepPricer, Planner]
+    for model in test_models:
+        monkeypatch.setattr(illuminator.models, model.__name__, model, raising=False)
+    monkeypatch.setattr(illuminator.models, '__all__', 
+                        illuminator.models.__all__ + [m.__name__ for m in
+test_models])
 
 
 def make_config(tmp_path, group=True, pricer_type='Pricer'):
@@ -131,6 +137,9 @@ def test_weak_loop_iterates_within_step_and_stops(tmp_path):
     for t in steps:
         # ROUNDS rounds that send a price, plus one final round that sends nothing
         assert max(r for s, r in Pricer.log if s == t) == ROUNDS + 1
+    with open(tmp_path / 'out.csv', newline='') as f:
+        plans = [float(row['Planner1.plan']) for row in csv.DictReader(f)]
+    assert plans == [ROUNDS] * 3  # the last price sent in each step reached the planner
 
 
 def test_non_persistent_value_set_once_is_sent_once(tmp_path):
